@@ -1,0 +1,26 @@
+# Only application files may enter the build context. Secrets and local
+# dependencies stay excluded even if a developer creates a new env filename.
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!index.js
+!router.js
+!config/
+!config/**
+!features/
+!features/**
+!helper/
+!helper/**
+!middleware/
+!middleware/**
+!pages/
+!pages/**
+**/.env
+**/.env.*
+**/*.env
+**/node_modules
+**/.DS_Store
+**/*.log
+**/*.pem
+**/*.key

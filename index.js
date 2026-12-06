@@ -3,7 +3,8 @@ import cors from "cors";
 import http from "http";
 import * as route from "./router.js";
 import { config } from "./config/config.js";
-import { connectDB } from "./helper/dbConnection.js";
+import { connectDB, disconnectDB, isDatabaseReady } from "./helper/dbConnection.js";
+import { createHealthHandler } from "./helper/healthCheck.js";
 import { Server as SocketIOServer } from "socket.io";
 import CouponModel from "./features/master/coupon/model.js";
 import CategoryModel from "./features/master/category/model.js";
@@ -30,13 +31,10 @@ const app = express();
 app.disable("x-powered-by");
 app.use(morgan("dev"));
 
-/** Connect database */
-connectDB();
-
 const server = http.createServer(app);
 const io = new SocketIOServer(server, {
   cors: {
-    origin: "http://206.189.129.0:5173",
+    origin: config.client_urls,
     methods: ["GET", "POST"],
   },
 });
@@ -724,7 +722,7 @@ io.on("connection", (socket) => {
 /** CORS */
 app.use(
   cors({
-    origin: [config.client_url],
+    origin: config.client_urls,
   }),
 );
 
@@ -732,10 +730,7 @@ app.use(express.json({ limit: "100mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 // Health Check
-app.use("/api/health", (_, res) => {
-  console.log("Health Check Call");
-  res.status(200).json({ status: "OK", message: "Server is running" });
-});
+app.get("/api/health", createHealthHandler(isDatabaseReady));
 
 /**Routes */
 app.use("/api/auth", route.authRoute);
@@ -768,10 +763,37 @@ app.use("/api/price", route.priceRoute);
 app.use("/api/home", route.homeRoute);
 app.use("/api/tax", route.taxRoute);
 
-/** Server running */
-server.listen(config.port, () => {
-  console.log(`Server is running on port http://localhost:${config.port}`);
-});
+/** Start listening only once the database is available. */
+connectDB()
+  .then(() => {
+    server.listen(config.port, "0.0.0.0", () => {
+      console.log(`Server is running on port ${config.port}`);
+    });
+  })
+  .catch(() => {
+    console.error("Startup failed: unable to connect to MongoDB. Check MONGODB_URL and network access.");
+    process.exit(1);
+  });
+
+// Easypanel sends SIGTERM on replacement. Close sockets and MongoDB cleanly
+// so the old container does not keep requests open during a deployment.
+let shuttingDown = false;
+const shutdown = () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log("Shutting down gracefully...");
+  setTimeout(() => process.exit(1), 25_000).unref();
+  io.close(async () => {
+    try {
+      await disconnectDB();
+      process.exit(0);
+    } catch {
+      process.exit(1);
+    }
+  });
+};
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
 
 /** Uncaught exceptions and unhandled rejections */
 process.on("uncaughtException", function (err) {

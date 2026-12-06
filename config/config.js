@@ -2,7 +2,9 @@ import Joi from "joi";
 import dotenv from "dotenv";
 import { serverEnums } from "./enum.js";
 
-const developmentMode = serverEnums.DEVELOPMENT;
+// Hosted variables take precedence over local dotenv files. Keep development
+// as the default for the existing `npm run dev` workflow.
+const developmentMode = process.env.NODE_ENV || serverEnums.DEVELOPMENT;
 
 dotenv.config({
   path: developmentMode === serverEnums.PRODUCTION ? ".env" : ".env.dev",
@@ -11,6 +13,7 @@ dotenv.config({
 const envVarsSchema = Joi.object({
   PORT: Joi.number().default(3000),
   MONGODB_URL: Joi.string().trim().description("Mongodb url"),
+  ADDITIONAL_CLIENT_URLS: Joi.string().allow("").default(""),
   CLIENT_URL: Joi.string().trim().description("Client url"),
   BASE_URL: Joi.string().trim().description("Base URL"),
   SERVER_URL: Joi.string().trim().description("Server url"),
@@ -50,7 +53,10 @@ const { value: envVars, error } = envVarsSchema
   .validate(process.env);
 
 if (error) {
-  console.log("Config Error: ", error);
+  // Joi's error object can contain secret values; report variable names only.
+  throw new Error(
+    `Invalid environment configuration: ${error.details.map((detail) => detail.path.join(".")).join(", ")}`,
+  );
 }
 
 console.log({
@@ -72,6 +78,13 @@ export const config = {
   base_url: envVars.BASE_URL,
   server_url: envVars.SERVER_URL,
   client_url: envVars.CLIENT_URL,
+  // Keep the old frontend allowed while the new frontend is verified.
+  client_urls: [...new Set(
+    [envVars.CLIENT_URL, ...envVars.ADDITIONAL_CLIENT_URLS.split(",")]
+      .filter(Boolean)
+      .map((origin) => origin.trim().replace(/\/+$/, ""))
+      .filter(Boolean),
+  )],
   jwt: {
     secret_key: envVars.JWT_SECRET_KEY,
   },
