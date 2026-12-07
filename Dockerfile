@@ -19,6 +19,5 @@ COPY --chown=node:node middleware ./middleware
 COPY --chown=node:node pages ./pages
 USER node
 EXPOSE 8000
-HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/health', { signal: AbortSignal.timeout(4000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+HEALTHCHECK NONE
 CMD ["node", "index.js"]
